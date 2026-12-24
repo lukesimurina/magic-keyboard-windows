@@ -126,4 +126,4 @@ Turn off **Start with Windows** in the panel, click **Exit**, then delete the fo
 
 ---
 
-<p align="center">Made by <a href="https://github.com/lukesimurina">lukesimurina</a></p>
+<p align="center">Made by <a href="https://github.com/lukesimurina">lukesimurina</a> · <a href="LICENSE">MIT License</a></p>
