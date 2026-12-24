@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/lukesimurina/magic-keyboard-windows/releases/latest"><img src="https://img.shields.io/github/v/release/lukesimurina/magic-keyboard-windows?style=for-the-badge&color=2F7CF6" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2F7CF6?style=for-the-badge" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/AutoHotkey-v1.1-3DDC84?style=for-the-badge&logo=autohotkey&logoColor=white" alt="AutoHotkey v1.1">
   <img src="https://img.shields.io/github/last-commit/lukesimurina/magic-keyboard-windows?style=for-the-badge&color=555A63" alt="Last commit">
@@ -14,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lukesimurina/magic-keyboard-windows/archive/refs/heads/main.zip"><b>⬇️ Download</b></a>
+  <a href="https://github.com/lukesimurina/magic-keyboard-windows/releases/latest/download/magic-keyboard-windows.zip"><b>⬇️ Download</b></a>
   &nbsp;·&nbsp; <a href="#-install">Install</a>
   &nbsp;·&nbsp; <a href="#%EF%B8%8F-keys">Keys</a>
   &nbsp;·&nbsp; <a href="#-settings">Settings</a>
@@ -56,7 +57,7 @@ Set it once and forget about it.
 **You need:** Windows 10 or 11, and [AutoHotkey **v1.1**](https://www.autohotkey.com/download/ahk-install.exe) (not v2).
 
 1. Install AutoHotkey v1.1.
-2. [Download the ZIP](https://github.com/lukesimurina/magic-keyboard-windows/archive/refs/heads/main.zip) and extract it somewhere permanent, such as your Documents folder.
+2. [Download the ZIP](https://github.com/lukesimurina/magic-keyboard-windows/releases/latest/download/magic-keyboard-windows.zip) and extract it somewhere permanent, such as your Documents folder.
 3. Double-click **`KeyboardSwap.ahk`**.
 4. Click the blue **⌘** icon in the taskbar. If you can't see it, look under the **^** arrow.
 
