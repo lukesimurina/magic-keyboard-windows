@@ -10,7 +10,7 @@ SetBatchLines, -1
 
 global ini := A_ScriptDir . "\KeyboardSwap.ini"
 global shortcut := A_Startup . "\KeyboardSwap.lnk"
-global swap, autostart, devId, devName, onlyThis, warnHigh, warnLow
+global swap, autostart, devId, devName, onlyThis, warnHigh, warnLow, waited := 0
 global battery := "", connected := false, kbActive := false
 global devices := {}, warnedAt := 0, batteryItem := "Battery"
 global detecting := false, detectedPath := ""
@@ -33,10 +33,9 @@ Menu, Tray, Add
 Menu, Tray, Add, Exit, Quit
 OnMessage(0x404, "TrayClick")        ; left-click opens the panel, right-click the plain menu
 
-PanelInit()
-ApplyAutostart()
-UpdateTray()
 ApplyKeys()
+PanelInit()
+UpdateTray()
 
 ; Ask Windows to say which keyboard each key press came from
 VarSetCapacity(rid, 8 + A_PtrSize, 0)
@@ -46,7 +45,10 @@ if !DllCall("RegisterRawInputDevices", "Ptr", &rid, "UInt", 1, "UInt", 8 + A_Ptr
     MsgBox, 48, Magic Keyboard, Could not detect which keyboard is in use.
 OnMessage(0xFF, "OnRawInput")
 SetTimer, CheckBattery, 600000
+if (!connected)
+    SetTimer, WaitForKeyboard, 2000
 LowBatteryNotice()
+ApplyAutostart()
 return
 
 ; ---------- Commands ----------
@@ -80,6 +82,24 @@ CheckBattery:
     RefreshDevice()
     UpdateTray()
     LowBatteryNotice()
+return
+
+; At sign-in the script can be ready before a Bluetooth keyboard is, so look again for five minutes
+WaitForKeyboard:
+    waited += 1
+    typed := devices.Count() > 0     ; if something was typed, that already decided which keyboard is active
+    before := devices
+    RefreshDevice()
+    if (!connected)
+        devices := before
+    if (connected || waited >= 150)
+        SetTimer, WaitForKeyboard, Off
+    if (connected) {
+        if (!typed)
+            kbActive := true
+        UpdateTray()
+        LowBatteryNotice()
+    }
 return
 
 ; Runs just after the panel opens, so reading the battery never delays it
@@ -334,15 +354,53 @@ UpdateTray() {
     Menu, Tray, Tip, % "Keyboard battery: " . BatteryText() . "`nCommand/Option swap: " . (swap ? "ON" : "OFF")
 }
 
+; A sign-in task starts right away, while Windows opens the Startup folder only after every other startup app.
+; The Startup folder is still used if the task can't be made.
 ApplyAutostart() {
-    if (autostart) {
+    done := StartupTask(autostart)
+    if (autostart && !done)
         FileCreateShortcut, %A_ScriptFullPath%, %shortcut%, %A_ScriptDir%,, Magic Keyboard for Windows, %A_ScriptDir%\on.ico
-        Menu, Tray, Check, Start with Windows
-    } else {
-        if FileExist(shortcut)
-            FileDelete, %shortcut%
-        Menu, Tray, Uncheck, Start with Windows
-    }
+    else if FileExist(shortcut)
+        FileDelete, %shortcut%
+    Menu, Tray, % autostart ? "Check" : "Uncheck", Start with Windows
+}
+
+; Adds or removes the sign-in task. Returns true if it worked.
+StartupTask(on) {
+    name := "Magic Keyboard for Windows", args := """" . A_ScriptFullPath . """"
+    try {
+        service := ComObjCreate("Schedule.Service")
+        service.Connect()
+        folder := service.GetFolder("\")
+        task := ""
+        try task := folder.GetTask(name)
+        if (!on) {
+            if IsObject(task)
+                folder.DeleteTask(name, 0)
+            return true
+        }
+        if IsObject(task) {
+            action := task.Definition.Actions.Item(1)
+            if (task.Enabled && action.Path = A_AhkPath && action.Arguments = args)
+                return true
+        }
+        EnvGet, domain, USERDOMAIN
+        user := domain . "\" . A_UserName
+        def := service.NewTask(0)
+        def.RegistrationInfo.Description := "Starts Magic Keyboard for Windows when you sign in."
+        def.Principal.UserId := user, def.Principal.LogonType := 3
+        trigger := def.Triggers.Create(9)            ; at sign-in
+        trigger.UserId := user
+        action := def.Actions.Create(0)
+        action.Path := A_AhkPath, action.Arguments := args, action.WorkingDirectory := A_ScriptDir
+        opt := def.Settings
+        opt.Priority := 4                            ; normal; tasks are otherwise slowed down
+        opt.ExecutionTimeLimit := "PT0S"             ; never stop it
+        opt.DisallowStartIfOnBatteries := false, opt.StopIfGoingOnBatteries := false
+        folder.RegisterTaskDefinition(name, def, 6, , , 3)
+        return true
+    } catch
+        return false
 }
 
 ; Windows notification once at each battery level; starts over after charging
