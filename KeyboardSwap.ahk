@@ -968,23 +968,25 @@ PanelDraw(force := false) {
         return
     s := panel.s, m := panel.m, w := panel.w, h := panel.h
     fw := Round((w + 2 * m) * s), fh := Round((h + 2 * m) * s)
-    VarSetCapacity(bi, 40, 0)
-    NumPut(40, bi, 0, "UInt"), NumPut(fw, bi, 4, "Int"), NumPut(-fh, bi, 8, "Int")
-    NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
-    dc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
-    bmp := DllCall("CreateDIBSection", "Ptr", dc, "Ptr", &bi, "UInt", 0, "Ptr*", bits, "Ptr", 0, "UInt", 0, "Ptr")
-    old := DllCall("SelectObject", "Ptr", dc, "Ptr", bmp, "Ptr")
-    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", dc, "Ptr*", g)
-    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", g, "Int", 4)
-    DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", g, "Int", 4)
-    DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", g, "Int", 4)
-    DllCall("gdiplus\GdipScaleWorldTransform", "Ptr", g, "Float", s, "Float", s, "Int", 0)
-    DllCall("gdiplus\GdipTranslateWorldTransform", "Ptr", g, "Float", m, "Float", m, "Int", 0)
+    if (!panel.back) {                                  ; the shadow and border never change, so draw them once
+        panel.back := PanelCanvas(fw, fh, bmp, old, bits)
+        DllCall("gdiplus\GdipCreateFromHDC", "Ptr", panel.back, "Ptr*", g)
+        PanelSetup(g)
+        Loop, 12
+            PanelBox(g, 0x07000000, A_Index - 13, A_Index - 10, w + 2 * (13 - A_Index), h + 2 * (13 - A_Index), 14 + 13 - A_Index)
+        PanelBox(g, 0xFF45474D, 0, 0, w, h, 14)
+        DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
+    }
+    dc := PanelCanvas(fw, fh, bmp, old, bits)
+    DllCall("BitBlt", "Ptr", dc, "Int", 0, "Int", 0, "Int", fw, "Int", fh, "Ptr", panel.back, "Int", 0, "Int", 0, "UInt", 0xCC0020)
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", dc, "Ptr*", frame)
+    PanelSetup(frame)
 
-    Loop, 12                                            ; soft shadow
-        PanelBox(g, 0x07000000, A_Index - 13, A_Index - 10, w + 2 * (13 - A_Index), h + 2 * (13 - A_Index), 14 + 13 - A_Index)
-    PanelBox(g, 0xFF45474D, 0, 0, w, h, 14)             ; border
-    PanelBox(g, 0xFF202226, 1, 1, w - 2, h - 2, 13)
+    ; Windows can only sharpen text (ClearType) on a solid picture, so the contents are drawn on one first
+    DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", fw, "Int", fh, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", solid)
+    DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", solid, "Ptr*", g)
+    DllCall("gdiplus\GdipGraphicsClear", "Ptr", g, "UInt", 0xFF202226)
+    PanelSetup(g)
 
     known := (battery != "")
     col := !known ? 0xFF6B7078 : battery > 50 ? 0xFF3DDC84 : battery > 20 ? 0xFFFFB84D : 0xFFFF5C5C
@@ -1005,21 +1007,50 @@ PanelDraw(force := false) {
         PanelBox(g, 0xFF2D3036, w / 2 + 4, 208, w / 2 - 12, 36, 8)
     PanelText(g, "Settings", 8, 217, w / 2 - 12, 18, 13, 0, panel.hover = 4 ? 0xFFFFFFFF : 0xFFC8CCD2, 1)
     PanelText(g, "Exit", w / 2 + 4, 217, w / 2 - 12, 18, 13, 0, panel.hover = 3 ? 0xFFFF7A7A : 0xFFC8CCD2, 1)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
+
+    ; Then place them inside the border, pixel for pixel
+    DllCall("gdiplus\GdipCreateTexture", "Ptr", solid, "Int", 0, "Ptr*", fill)
+    DllCall("gdiplus\GdipScaleTextureTransform", "Ptr", fill, "Float", 1 / s, "Float", 1 / s, "Int", 0)
+    DllCall("gdiplus\GdipTranslateTextureTransform", "Ptr", fill, "Float", -m, "Float", -m, "Int", 1)
+    PanelShape(frame, fill, 1, 1, w - 2, h - 2, 13)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", fill)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", solid)
 
     VarSetCapacity(sz, 8, 0), NumPut(fw, sz, 0, "Int"), NumPut(fh, sz, 4, "Int")
     VarSetCapacity(pt, 8, 0)
     DllCall("UpdateLayeredWindow", "Ptr", hPanel, "Ptr", 0, "Ptr", 0, "Ptr", &sz, "Ptr", dc, "Ptr", &pt, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
-    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", g)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", frame)
     DllCall("SelectObject", "Ptr", dc, "Ptr", old)
     DllCall("DeleteObject", "Ptr", bmp)
     DllCall("DeleteDC", "Ptr", dc)
 }
 
+; An empty see-through picture to draw on
+PanelCanvas(fw, fh, ByRef bmp, ByRef old, ByRef bits) {
+    VarSetCapacity(bi, 40, 0)
+    NumPut(40, bi, 0, "UInt"), NumPut(fw, bi, 4, "Int"), NumPut(-fh, bi, 8, "Int")
+    NumPut(1, bi, 12, "UShort"), NumPut(32, bi, 14, "UShort")
+    dc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+    bmp := DllCall("CreateDIBSection", "Ptr", dc, "Ptr", &bi, "UInt", 0, "Ptr*", bits, "Ptr", 0, "UInt", 0, "Ptr")
+    old := DllCall("SelectObject", "Ptr", dc, "Ptr", bmp, "Ptr")
+    return dc
+}
+
+; Smooth shapes, sharp text, and panel units instead of pixels
+PanelSetup(g) {
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", g, "Int", 4)
+    DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", g, "Int", 4)
+    DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", g, "Int", 5)
+    DllCall("gdiplus\GdipScaleWorldTransform", "Ptr", g, "Float", panel.s, "Float", panel.s, "Int", 0)
+    DllCall("gdiplus\GdipTranslateWorldTransform", "Ptr", g, "Float", panel.m, "Float", panel.m, "Int", 0)
+}
+
 PanelToggleRow(g, y, title, note, pos, hover) {
     if (hover)
         PanelBox(g, 0xFF2D3036, 8, y, panel.w - 16, 50, 8)
-    PanelText(g, title, 20, y + 7, 200, 20, 13.5, 0, 0xFFFFFFFF, 0)
-    PanelText(g, note, 20, y + 26, 200, 17, 11.5, 0, 0xFF9BA1AB, 0)
+    PanelText(g, title, 20, y + 7, 215, 20, 14, 0, 0xFFFFFFFF, 0)
+    PanelText(g, note, 20, y + 26, 215, 17, 12, 0, 0xFF9BA1AB, 0)
     x := panel.w - 62, y += 14
     PanelBox(g, 0xFF555A63, x, y, 42, 22, 11)
     PanelBox(g, Round(255 * pos) << 24 | 0x2F7CF6, x, y, 42, 22, 11)
@@ -1029,6 +1060,11 @@ PanelToggleRow(g, y, title, note, pos, hover) {
 ; Filled rectangle with rounded corners
 PanelBox(g, color, x, y, w, h, r) {
     DllCall("gdiplus\GdipCreateSolidFill", "UInt", color, "Ptr*", b)
+    PanelShape(g, b, x, y, w, h, r)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", b)
+}
+
+PanelShape(g, b, x, y, w, h, r) {
     if (r <= 0) {
         DllCall("gdiplus\GdipFillRectangle", "Ptr", g, "Ptr", b, "Float", x, "Float", y, "Float", w, "Float", h)
     } else {
@@ -1042,11 +1078,11 @@ PanelBox(g, color, x, y, w, h, r) {
         DllCall("gdiplus\GdipFillPath", "Ptr", g, "Ptr", b, "Ptr", p)
         DllCall("gdiplus\GdipDeletePath", "Ptr", p)
     }
-    DllCall("gdiplus\GdipDeleteBrush", "Ptr", b)
 }
 
 ; align: 0 left, 1 centre, 2 right
 PanelText(g, text, x, y, w, h, size, bold, color, align) {
+    size := Round(size * panel.s) / panel.s             ; whole pixels look sharpest
     DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", fam)
     DllCall("gdiplus\GdipCreateFont", "Ptr", fam, "Float", size, "Int", bold, "Int", 2, "Ptr*", font)
     DllCall("gdiplus\GdipStringFormatGetGenericTypographic", "Ptr*", generic)
